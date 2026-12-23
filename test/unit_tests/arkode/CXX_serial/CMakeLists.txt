@@ -53,6 +53,7 @@ set(unit_tests
     "ark_test_getjac.cpp\;\;develop"
     "ark_test_getjac_mri.cpp\;\;develop"
     "ark_test_kpr_mriadapt.cpp\;--hs 0.002 --rtol 0.000004 --scontrol 0\;exclude-single"
+    "ark_test_kpr_mriadapt.cpp\;--rtol 0.0001 --scontrol 1 --mri_method ARKODE_IMEX_MRI_SR32\;exclude-single"
     "ark_test_brusselator_mriadapt.cpp\;--rtol 0.000004 --scontrol 0\;exclude-single"
     "ark_test_slowerror_brusselator.cpp\;\;exclude-single"
     "ark_test_slowerror_kpr.cpp\;\;exclude-single"

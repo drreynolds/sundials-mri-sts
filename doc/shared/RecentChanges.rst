@@ -77,6 +77,10 @@ set before the integrator was initialized, and a stale right-hand side value
 after the forcing changed, which reduced the accuracy of the coupled method to
 first order.
 
+Fixed an out-of-bounds memory read in MRIStep with adaptive IMEX MRI-SR
+methods (e.g., ``ARKODE_IMEX_MRI_SR32``), which could trigger a spurious
+implicit solve at the embedding stage and alter the error estimate.
+
 :c:func:`LSRKStepSetSTSMethod` and :c:func:`LSRKStepSetSSPMethod` now return
 ``ARK_ILL_INPUT`` when given a method of the other family (e.g., an SSP method
 passed to :c:func:`LSRKStepSetSTSMethod`). Previously they reported the error

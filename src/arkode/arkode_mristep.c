@@ -2534,8 +2534,11 @@ int mriStep_TakeStepMRISR(ARKodeMem ark_mem, sunrealtype* dsmPtr, int* nflagPtr)
     impl_corr = SUNFALSE;
     if (step_mem->implicit_rhs)
     {
-      /* determine whether implicit RHS correction will require an implicit solve */
-      impl_corr = SUNRabs(step_mem->MRIC->G[0][stage][stage]) > tol;
+      /* determine whether implicit RHS correction will require an implicit
+         solve; the rows of G have only `stages` columns, so the embedding row
+         has no diagonal entry, i.e., the embedding correction is explicit */
+      impl_corr = !embedding &&
+                  (SUNRabs(step_mem->MRIC->G[0][stage][stage]) > tol);
 
       /* perform implicit solve for correction */
       if (impl_corr)
