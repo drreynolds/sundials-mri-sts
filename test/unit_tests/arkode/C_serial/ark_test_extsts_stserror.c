@@ -41,7 +41,7 @@
  *      setter; and ARKodeSetDefaults disables the estimate again.
  *
  * The STS method is chosen by the first command-line argument (0 = RKC,
- * 1 = RKL; default 1).
+ * 1 = RKL, 2 = ROCK2, 3 = ROCK4; default 1).
  * ---------------------------------------------------------------------------*/
 
 #include <math.h>
@@ -65,18 +65,25 @@
 #define DIFF SUN_RCONST(0.1)
 
 /* Precision-dependent parameters.  TOL is the integration tolerance and REFTOL
-   the tolerance for the Test 2 reference solution.  HSTEP is the Test 4 step
-   size: the RKC/RKL embedding estimates in Test 4 must be dominated by
-   truncation error (which scales as HSTEP^3), not by roundoff in the STS
-   stages (which grows with the stage count, so with HSTEP and NX). */
+   the tolerance for the Test 2 reference solution.  The HSTEP_* values are the
+   Test 4 step sizes for each STS method.  Each must be small enough that the
+   embedding estimates follow their asymptotic dt^q scaling (ROCK4 approaches
+   it only for small steps) and that the LSRKStep step is accepted, but large
+   enough that the estimates are dominated by truncation error, not by roundoff
+   in the STS stages (which grows with the stage count, so with the step size
+   and NX).  In single precision no ROCK4 step size satisfies both, so Test 4
+   is skipped for ROCK4. */
 #if defined(SUNDIALS_SINGLE_PRECISION)
-#define TOL    SUN_RCONST(1.0e-3)
-#define REFTOL SUN_RCONST(1.0e-6)
-#define HSTEP  SUN_RCONST(0.2)
+#define TOL         SUN_RCONST(1.0e-3)
+#define REFTOL      SUN_RCONST(1.0e-6)
+#define HSTEP_RKCL  SUN_RCONST(0.2)
+#define HSTEP_ROCK2 SUN_RCONST(0.08)
 #else
-#define TOL    SUN_RCONST(1.0e-6)
-#define REFTOL SUN_RCONST(1.0e-10)
-#define HSTEP  SUN_RCONST(0.02)
+#define TOL         SUN_RCONST(1.0e-6)
+#define REFTOL      SUN_RCONST(1.0e-10)
+#define HSTEP_RKCL  SUN_RCONST(0.02)
+#define HSTEP_ROCK2 SUN_RCONST(0.0025)
+#define HSTEP_ROCK4 SUN_RCONST(0.005)
 #endif
 
 /* Pass thresholds.  ERRTOL bounds the solution error in Tests 1 and 2.
@@ -294,6 +301,9 @@ static int run_adaptive(RunType run, ARKODE_LSRKMethodType sts, UserData* udata,
   /* integrate to tf (skipped if any setup call failed) */
   if (fails == 0)
   {
+    /* stop at tf so that the error is that of the integrator, not of the
+       dense output over a (possibly long) final step */
+    fails += check_flag(ARKodeSetStopTime(arkode_mem, tf), "ARKodeSetStopTime");
     fails += check_flag(ARKodeEvolve(arkode_mem, tf, y, &t, ARK_NORMAL),
                         "ARKodeEvolve");
     fails += check_flag(ARKodeGetNumSteps(arkode_mem, nst),
@@ -505,7 +515,29 @@ static int test_no_sts(ARKODE_LSRKMethodType sts, UserData* udata, SUNContext ct
 static int test_one_step(ARKODE_LSRKMethodType sts, UserData* udata,
                          SUNContext ctx)
 {
-  const sunrealtype h = HSTEP;
+  /* step size and embedding-estimate order q (the estimate scales as dt^q) */
+  sunrealtype h;
+  int q;
+  switch (sts)
+  {
+  case ARKODE_LSRK_ROCK_2:
+    h = HSTEP_ROCK2;
+    q = 2;
+    break;
+  case ARKODE_LSRK_ROCK_4:
+#if defined(SUNDIALS_SINGLE_PRECISION)
+    printf("Test 4 skipped for ROCK4 in single precision\n");
+    return 0;
+#else
+    h = HSTEP_ROCK4;
+    q = 4;
+    break;
+#endif
+  default:
+    h = HSTEP_RKCL;
+    q = 3;
+    break;
+  }
   sunrealtype t = ZERO, dsm_extsts = ZERO, dsm_lsrk = ZERO;
   long int nattempts = 0;
   void* sts_mem      = NULL;
@@ -573,16 +605,18 @@ static int test_one_step(ARKODE_LSRKMethodType sts, UserData* udata,
   }
   ARKodeFree(&lsrk_mem);
 
-  /* The RKC/RKL embedded estimate for a step of size dt scales as dt^3, and
-     the GKC21 fast solves have lengths theta_k h with theta_1 = 2 - sqrt(2)
-     and theta_2 = sqrt(2) - 1. The time-weighted RMS of the two estimates is
-     therefore sqrt(theta_1^7 + theta_2^7) times the LSRKStep estimate for a
+  /* The embedded estimate for a step of size dt scales as dt^q, with q = 3
+     for RKC and RKL, q = 2 for ROCK2, and q = 4 for ROCK4 (all observed on this
+     problem), and the GKC21 fast solves have
+     lengths theta_k h with theta_1 = 2 - sqrt(2) and theta_2 = sqrt(2) - 1.
+     The time-weighted RMS of the two estimates is therefore
+     sqrt(theta_1^(2q+1) + theta_2^(2q+1)) times the LSRKStep estimate for a
      single step of size h. This must be updated if the LSRKStep embeddings
      change order. */
   const sunrealtype theta1 = SUN_RCONST(2.0) - SUNRsqrt(SUN_RCONST(2.0));
   const sunrealtype theta2 = ONE - theta1;
   const sunrealtype expected =
-    SUNRsqrt(SUNRpowerI(theta1, 7) + SUNRpowerI(theta2, 7));
+    SUNRsqrt(SUNRpowerI(theta1, 2 * q + 1) + SUNRpowerI(theta2, 2 * q + 1));
   const sunrealtype ratio = dsm_extsts / dsm_lsrk;
   printf("Test 4 (one step, h = %g): LSRKStep dsm = %.3e (%li attempt), "
          "ExtSTS dsm = %.3e, ratio = %.4f (expected %.4f)\n",
@@ -790,10 +824,33 @@ int main(int argc, char* argv[])
   UserData udata;
   int fails = 0;
 
-  const ARKODE_LSRKMethodType sts =
-    (argc > 1 && atoi(argv[1]) == 0) ? ARKODE_LSRK_RKC_2 : ARKODE_LSRK_RKL_2;
-  printf("ExtSTS STS-error estimate test, %s\n",
-         (sts == ARKODE_LSRK_RKC_2) ? "RKC" : "RKL");
+  /* select the STS method (default RKL) */
+  const int method_id = (argc > 1) ? atoi(argv[1]) : 1;
+  ARKODE_LSRKMethodType sts;
+  const char* sts_name;
+  switch (method_id)
+  {
+  case 0:
+    sts      = ARKODE_LSRK_RKC_2;
+    sts_name = "RKC";
+    break;
+  case 1:
+    sts      = ARKODE_LSRK_RKL_2;
+    sts_name = "RKL";
+    break;
+  case 2:
+    sts      = ARKODE_LSRK_ROCK_2;
+    sts_name = "ROCK2";
+    break;
+  case 3:
+    sts      = ARKODE_LSRK_ROCK_4;
+    sts_name = "ROCK4";
+    break;
+  default:
+    fprintf(stderr, "ERROR: unknown STS method %i (must be 0-3)\n", method_id);
+    return 1;
+  }
+  printf("ExtSTS STS-error estimate test, %s\n", sts_name);
 
   if (SUNContext_Create(SUN_COMM_NULL, &ctx)) { return 1; }
 

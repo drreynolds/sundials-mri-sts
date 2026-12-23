@@ -1019,7 +1019,7 @@ STS error may dominate, e.g., when :math:`f^E` and :math:`f^I` are small
 relative to :math:`f^D`.  In that case, each fast IVP solve
 :math:`k = 1,\ldots,K` within slow step :math:`n` that contributes to the
 slow step solution (i.e., excluding the solve used only to compute the MRI
-embedding) takes a single RKC or RKL step of size
+embedding) takes a single STS step (RKC, RKL, ROCK2, or ROCK4) of size
 :math:`\Delta t_k = |t_{f,k} - t_{0,k}|`, and yields an embedded STS error
 estimate :math:`\varepsilon^D_{n,k}`.  These are measured in the WRMS norm
 :eq:`ARKODE_WRMS_NORM` using the MRIStep error weights, and are combined as a

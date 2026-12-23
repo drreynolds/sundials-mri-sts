@@ -223,8 +223,8 @@ int MRIStepGetSTS(void* arkode_mem, void** sts_mem)
 
 /*** ExtSTS temporal error estimation routines, used when enabled with
    MRIStepSetUseExtSTSErrorEstimate.  The STS error committed in each fast
-   solve (over a subinterval of length |dt_k|) is estimated by the RKC/RKL
-   embedding, measured in the MRIStep error weights, and combined over the
+   solve (over a subinterval of length |dt_k|) is estimated by the embedding
+   of the STS method (RKC, RKL, ROCK2, or ROCK4), measured in the MRIStep error weights, and combined over the
    K fast solves of a step attempt as a subinterval-weighted RMS,
 
      extsts_dsm = sqrt( sum_k |dt_k| ||e_k||^2 / sum_k |dt_k| ),
@@ -254,7 +254,7 @@ int extSTS_BeginStepError(ARKodeMem ark_mem, ARKodeMRIStepMem step_mem,
   return ARK_SUCCESS;
 }
 
-/* Add the STS error estimate from one fast solve over [t0, tf].  The RKC/RKL
+/* Add the STS error estimate from one fast solve over [t0, tf].  The STS
    embedding leaves the error vector in the inner tempv1; this is measured
    with the outer ewt so that the STS and MRI estimates share one norm. */
 int extSTS_AccumulateStageError(ARKodeMem ark_mem, ARKodeMRIStepMem step_mem,

@@ -628,8 +628,10 @@ int lsrkStep_TakeStepROCK2(ARKodeMem ark_mem, sunrealtype* dsmPtr, int* nflagPtr
 
   SUNLogInfo(ARK_LOGGER, "begin-compute-embedding", "");
 
-  /* local error estimate err = h corr (f(z_s) - f(z_{s-1})) -> tempv1 */
-  if (!ark_mem->fixedstep)
+  /* local error estimate err = h corr (f(z_s) - f(z_{s-1})) -> tempv1, formed
+     if step adaptivity or the ExtSTS error estimate is enabled; in fixed-step
+     mode the ewt is meaningless, so dsm stays zero */
+  if (!ark_mem->fixedstep || step_mem->compute_err_est)
   {
     N_VLinearSum(h * corr, ark_mem->ycur, -h * corr, W, ark_mem->tempv1);
   }
@@ -877,8 +879,10 @@ int lsrkStep_TakeStepROCK4(ARKodeMem ark_mem, sunrealtype* dsmPtr, int* nflagPtr
   if (retval < 0) { return ARK_RHSFUNC_FAIL; }
   if (retval > 0) { return RHSFUNC_RECVR; }
 
-  /* err = h sum_{i<=4} (btilde_i - b_i) Ki + h btilde_5 K5 -> tempv1 (= K1) */
-  if (!ark_mem->fixedstep)
+  /* err = h sum_{i<=4} (btilde_i - b_i) Ki + h btilde_5 K5 -> tempv1 (= K1),
+     formed if step adaptivity or the ExtSTS error estimate is enabled; in
+     fixed-step mode the ewt is meaningless, so dsm stays zero */
+  if (!ark_mem->fixedstep || step_mem->compute_err_est)
   {
     cvals[0] = h * (btilde[0] - b[0]);
     Xvecs[0] = K1;
@@ -897,7 +901,10 @@ int lsrkStep_TakeStepROCK4(ARKodeMem ark_mem, sunrealtype* dsmPtr, int* nflagPtr
                  "status = failed vector op, retval = %i", retval);
       return ARK_VECTOROP_ERR;
     }
-    *dsmPtr = N_VWrmsNorm(ark_mem->tempv1, ark_mem->ewt);
+    if (!ark_mem->fixedstep)
+    {
+      *dsmPtr = N_VWrmsNorm(ark_mem->tempv1, ark_mem->ewt);
+    }
   }
 
   lsrkStep_DomEigUpdateLogic(ark_mem, step_mem, *dsmPtr, K5);

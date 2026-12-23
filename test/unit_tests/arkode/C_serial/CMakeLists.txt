@@ -33,6 +33,8 @@ set(ARKODE_unit_tests
     "ark_test_extsts_order\;"
     "ark_test_extsts_stserror\;0"
     "ark_test_extsts_stserror\;1"
+    "ark_test_extsts_stserror\;2"
+    "ark_test_extsts_stserror\;3"
     "ark_test_forcingstep\;"
     "ark_test_getuserdata\;"
     "ark_test_innerstepper\;"
