@@ -31,19 +31,29 @@ set(ARKODE_unit_tests
     "ark_test_arkstepsetforcing\;1 3 2.0 10.0 2.0 8.0"
     "ark_test_arkstepsetforcing\;1 3 2.0 10.0 1.0 5.0"
     "ark_test_extsts_order\;"
+    "ark_test_extsts_stserror\;0"
+    "ark_test_extsts_stserror\;1"
     "ark_test_forcingstep\;"
     "ark_test_getuserdata\;"
     "ark_test_innerstepper\;"
     "ark_test_interp\;-100"
     "ark_test_interp\;-10000"
     "ark_test_interp\;-1000000"
+    "ark_test_lsrkstep_resize_domeig\;"
     "ark_test_lsrkstep_domeig_warmups\;"
     "ark_test_lsrkstep_rock_order\;"
     "ark_test_lsrkstep_rock_tables\;"
     "ark_test_mass\;"
     "ark_test_reset\;"
+    "ark_test_sparse_dq_jac\;"
     "ark_test_splittingstep_coefficients\;"
     "ark_test_tstop\;")
+
+# High-order truncation errors reach roundoff too early in single precision.
+if(NOT SUNDIALS_PRECISION MATCHES "SINGLE")
+  list(APPEND ARKODE_unit_tests "ark_test_sprkstep_timedep\;0"
+       "ark_test_sprkstep_timedep\;1")
+endif()
 
 # Add the build and install targets for each test
 foreach(test_tuple ${ARKODE_unit_tests})
@@ -75,6 +85,7 @@ foreach(test_tuple ${ARKODE_unit_tests})
               sundials_sunmemsys_obj
               sundials_nvecserial_obj
               sundials_nvecmanyvector_obj
+              sundials_sunmatrixsparse_obj
               sundials_sunlinsolband_obj
               sundials_sunlinsoldense_obj
               # Use only the auto object files directly here since the auto
@@ -83,6 +94,7 @@ foreach(test_tuple ${ARKODE_unit_tests})
               sundials_sunnonlinsolnewton_obj
               sundials_sunnonlinsolfixedpoint_obj
               sundials_sunadaptcontrollerimexgus_obj
+              sundials_sunadaptcontrollermrihtol_obj
               sundials_sunadaptcontrollersoderlind_obj
               sundials_adjointcheckpointscheme_fixed_obj
               sundials_sundomeigestpower_obj

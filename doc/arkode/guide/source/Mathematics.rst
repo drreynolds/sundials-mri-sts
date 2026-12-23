@@ -1010,6 +1010,49 @@ STS methods to use based on the combination of user-supplied functions
 these defaults in the MRIStep integrator itself, and they may access the
 internally-constructed LSRKStep object to modify options there as well.
 
+By default, ExtSTS methods estimate the local error of each slow step using
+only the MRI embedding, as with other MRI methods.  Since this measures the
+error from :math:`f^E` and :math:`f^I` but not that of the STS method, users
+may also include the STS methods' own embedded error estimates (see
+:c:func:`MRIStepSetUseExtSTSErrorEstimate`), which is recommended when the
+STS error may dominate, e.g., when :math:`f^E` and :math:`f^I` are small
+relative to :math:`f^D`.  In that case, each fast IVP solve
+:math:`k = 1,\ldots,K` within slow step :math:`n` that contributes to the
+slow step solution (i.e., excluding the solve used only to compute the MRI
+embedding) takes a single RKC or RKL step of size
+:math:`\Delta t_k = |t_{f,k} - t_{0,k}|`, and yields an embedded STS error
+estimate :math:`\varepsilon^D_{n,k}`.  These are measured in the WRMS norm
+:eq:`ARKODE_WRMS_NORM` using the MRIStep error weights, and are combined as a
+time-weighted root-mean-square,
+
+.. math::
+   \varepsilon^D_n = \left( \sum_{k=1}^{K} w_k \|\varepsilon^D_{n,k}\|_{\text{WRMS}}^2 \right)^{1/2},
+   \qquad w_k = \frac{\Delta t_k}{\sum_{j=1}^{K} \Delta t_j}.
+
+Denoting the slow error estimate from the MRI embedding as
+:math:`\varepsilon^S_n = \|y_n - \tilde{y}_n\|_{\text{WRMS}}` (see
+:numref:`ARKODE.Mathematics.MultirateFastError`), the overall error estimate
+for the slow step is then the root-sum-square
+:math:`\left( (\varepsilon^S_n)^2 + (\varepsilon^D_n)^2 \right)^{1/2}`.  This
+takes the place of :math:`\|y_n - \tilde{y}_n\|_{\text{WRMS}}` in both the
+local error test and the slow step size controller, i.e., the error estimate
+of :numref:`ARKODE.Mathematics.Adaptivity` becomes
+
+.. math::
+   \varepsilon_n = \beta \left( (\varepsilon^S_n)^2 + (\varepsilon^D_n)^2 \right)^{1/2}.
+
+When :math:`f^D` contributes negligibly to the error, this reduces to the
+standard MRIStep estimate, and when :math:`f^E` and :math:`f^I` contribute
+negligibly, it approximates the error estimate from LSRKStep applied to
+:math:`f^D` alone.  The same combined estimate is used when accumulating
+temporal error estimates in fixed-step mode (see
+:c:func:`ARKodeSetAccumulatedErrorType`).
+
+Since ExtSTS methods take a single STS step for each fast IVP, there is no
+fast solver tolerance to adapt, and so the :math:`h^S`-:math:`Tol` multirate
+controllers from :numref:`ARKODE.Mathematics.MultirateControllers` are not
+applicable to ExtSTS methods.
+
 
 .. _ARKODE.Mathematics.SplittingStep:
 
@@ -1174,7 +1217,12 @@ to the conservation of energy (for example, in *n*-body problems). For
 non-autonomous *H*, the invariants are no longer directly obtainable from the
 Hamiltonian :cite:p:`Struckmeier:02`.
 
-In practice, the ordering of the variables does not matter and is determined by the user.
+In practice, the layout of :math:`p` and :math:`q` within the vector :math:`y`
+does not matter and is determined by the user. However, the roles of
+:math:`f_1` and :math:`f_2` must not be exchanged, since some methods (e.g.,
+:c:enumerator:`ARKODE_SPRK_MCLACHLAN_4_4` and
+:c:enumerator:`ARKODE_SPRK_MCLACHLAN_5_6`) attain their stated order only
+when :math:`f_1` is the force and :math:`T` is quadratic in :math:`p`.
 SPRKStep utilizes Symplectic Partitioned Runge--Kutta (SPRK) methods represented by the pair
 of explicit and diagonally implicit Butcher tableaux,
 
@@ -1213,8 +1261,8 @@ can be ignored).
 
 #. For :math:`i = 1,\ldots,s` do:
 
-   #. :math:`P_i = P_{i-1} + h_n \hat{a}_i f_1(t_{n-1} + \hat{c}_i h_n, Q_i)`
-   #. :math:`Q_{i+1} = Q_i + h_n a_i f_2(t_{n-1} + c_i h_n, P_i)`
+   #. :math:`P_i = P_{i-1} + h_n \hat{a}_i f_1(t_{n-1} + c_i h_n, Q_i)`
+   #. :math:`Q_{i+1} = Q_i + h_n a_i f_2(t_{n-1} + \hat{c}_i h_n, P_i)`
 
 #. Set :math:`p_n = P_s, q_n = Q_{s+1}`
 
@@ -1231,8 +1279,8 @@ form is used to compute a time step:
 
 #. For :math:`i = 1,\ldots,s` do:
 
-   #. :math:`\Delta P_i = \Delta P_{i-1} + h_n \hat{a}_i f_1(t_{n-1} + \hat{c}_i h_n, q_{n-1} + \Delta Q_i)`
-   #. :math:`\Delta Q_{i+1} = \Delta Q_i + h_n a_i f_2(t_{n-1} + c_i h_n, p_{n-1} + \Delta P_i)`
+   #. :math:`\Delta P_i = \Delta P_{i-1} + h_n \hat{a}_i f_1(t_{n-1} + c_i h_n, q_{n-1} + \Delta Q_i)`
+   #. :math:`\Delta Q_{i+1} = \Delta Q_i + h_n a_i f_2(t_{n-1} + \hat{c}_i h_n, p_{n-1} + \Delta P_i)`
 
 #. Set :math:`\Delta p_n = \Delta P_s, \Delta q_n = \Delta Q_{s+1}`
 
@@ -2052,9 +2100,9 @@ and reused for repeated solves.  As described below in section
 :math:`\tilde{\mathcal A}` is recomputed defaults to 20 time steps,
 but may be modified by the user.
 
-When using the dense and band SUNMatrix objects for the linear systems
-:eq:`ARKODE_modified_Newton_system`, the Jacobian :math:`J` may be supplied
-by a user routine, or approximated internally with finite-differences.
+When using the dense, band, or CSC-format sparse SUNMatrix objects for the
+linear systems :eq:`ARKODE_modified_Newton_system`, the Jacobian :math:`J` may
+be supplied by a user routine, or approximated internally with finite-differences.
 In the case of differencing, we use the standard approximation
 
 .. math::
@@ -2072,11 +2120,35 @@ dimensionless value, and :math:`w_j` is the error weight defined in
 evaluations of :math:`f^I`, one for each column of :math:`J`.  In the
 band case, the columns of :math:`J` are computed in groups, using the
 Curtis--Powell--Reid algorithm, with the number of :math:`f^I`
-evaluations equal to the matrix bandwidth.
+evaluations equal to the matrix bandwidth.  In the CSC sparse case, the
+columns of :math:`J` are likewise computed in groups, which are determined from
+the sparsity pattern of the template matrix (see below) by a greedy form of the
+Curtis--Powell--Reid algorithm: two columns may share a group only if they have
+no nonzero entries in a common row, so all columns in a group can be perturbed
+simultaneously with a single evaluation of :math:`f^I`.  The number of
+:math:`f^I` evaluations is therefore the number of groups, which is at least
+the largest number of nonzeros in any row of the pattern; for a banded pattern
+it equals the matrix bandwidth.
 
-We note that with sparse and user-supplied SUNMatrix objects, the
-Jacobian *must* be supplied by a user routine.
+.. _ARKODE.Mathematics.SparseDQ:
 
+We note that with user-supplied and CSR sparse SUNMatrix objects, the
+Jacobian *must* be supplied by a user routine.  When using dense, banded, or CSC sparse
+matrices, the Jacobian can be either supplied by a user routine or approximated
+internally.  When a CSC sparse Jacobian matrix is approximated, the ARKODE
+linear solver interface must be initialized with a template matrix whose
+sparsity pattern includes every entry of the Jacobian that may be nonzero; the
+values stored in the template are ignored.  Extra entries in the pattern do
+not affect accuracy, since they are computed as (approximately) zero, but they
+may increase the number of column groups, and hence the number of :math:`f^I`
+evaluations per Jacobian approximation.  A missing entry, however, yields an
+incorrect Jacobian approximation, which is not detected as an error.  The
+pattern should therefore be as tight as possible.
+
+The sparsity pattern is captured from the template matrix when the integrator
+is initialized, and is held fixed thereafter.  To change it, attach a new
+template matrix with :c:func:`ARKodeSetLinearSolver` and then call
+:c:func:`ARKodeReset` (or the time-stepping module's ``ReInit`` function).
 
 
 .. index:: inexact Newton iteration

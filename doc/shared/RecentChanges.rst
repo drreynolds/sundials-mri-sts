@@ -9,6 +9,9 @@ in prior releases have been removed and along with corresponding
 
 Deprecated Runge--Kutta table constants in ARKODE have been removed.
 
+The NVECTOR_OPENMPDEV, NVECTOR_PTHREADS, and SUNLINEARSOLVER_CUSOLVERSP_BATCHQR
+modules have been removed.
+
 Include guards in all SUNDIALS header files have been updated to use the naming
 convention ``SUNDIALS_[FILENAME]``. Any codes relying on these macros will need
 to update the names accordingly.
@@ -57,6 +60,15 @@ previous coefficients can load the current table(s) using
 and replace the internal ``d`` coefficients in the returned table with the
 previous values, [ 4247.0/9840.0, 21343.0/108240.0, 49.0/132.0 ].
 
+Added support to compute internal difference-quotient approximations to sparse
+Jacobians (CSC format only) for all SUNDIALS packages.
+
+Added :c:func:`MRIStepSetUseExtSTSErrorEstimate` (command-line key
+``arkid.use_extsts_error_estimate``) to include the embedded error estimates of
+the super-time-stepping (STS) methods in the temporal error estimate of ExtSTS
+methods created with :c:func:`MRIStepCreateExtSTS`, for use when the STS error
+may dominate.  The option is disabled by default.
+
 **Bug Fixes**
 
 Fixed two bugs in the LSRKStep module when used as an inner stepper for
@@ -87,6 +99,22 @@ Fixed the KINSOL dense difference-quotient Jacobian leaving a temporary
 perturbation in the solution vector when the system function fails. The
 linear-solver setup failure behavior is unchanged.
 
+Fixed a bug in SPRKStep where the right-hand side functions were evaluated at
+incorrect stage times, reducing every method to first order for problems with a
+time-dependent force.
+
+Fixed a bug in SPRKStep where uninitialized data could be used, producing NaNs,
+with methods whose first ``ahat`` coefficient is zero (e.g.,
+:c:enumerator:`ARKODE_SPRK_LEAPFROG_2_2` and :c:enumerator:`ARKODE_SPRK_CANDY_ROZMUS_4_4`).
+
+Added missing :c:type:`ARKPreRhsFn` callbacks in SPRKStep when using the
+compensated summation form of the algorithm.
+
+Corrected the SPRKStep harmonic oscillator examples, which passed the force and
+velocity functions to :c:func:`SPRKStepCreate` in the opposite order from the
+documentation. With the functions swapped, :c:enumerator:`ARKODE_SPRK_MCLACHLAN_4_4` and
+:c:enumerator:`ARKODE_SPRK_MCLACHLAN_5_6` are only third order.
+
 Fixed intermittent failures in the ARKODE, CVODE, CVODES, IDA, IDAS, and
 KINSOL error-handling unit tests when run in parallel by using separate output
 files for warning and error messages.
@@ -99,6 +127,13 @@ multiple digits in an identifier.
 
 Fixed a bug in the LSRKStep module where the step post-processing function for
 the RKL step was called with an incorrect time argument.
+
+Fixed misleading KLU configuration errors. ``FindKLU.cmake`` now reports a
+``KLU_INCLUDE_DIR`` without ``klu.h`` or library paths that do not exist instead
+of reporting KLU as found, the 64-bit index check no longer reports a failure to
+compile against ``klu.h`` as a ``SuiteSparse_long`` size mismatch, and a failed
+check is no longer cached across reconfigures. See GitHub issue `#1016
+<https://github.com/LLNL/sundials/issues/1016>`__.
 
 Fixed a bug in CVODES where a recoverable failure of the right-hand side
 function at the converged state in the staggered sensitivity corrector
@@ -116,6 +151,12 @@ the *initial* instead of the requested value.
 
 Fixed a bug in :c:func:`LSRKStepSetDomEigFrequency` where a negative ``nsteps``
 value was stored as the update frequency instead of restoring the default value.
+
+Fixed a bug in LSRKStep where the dominant eigenvalue was not recomputed after
+:c:func:`ARKodeResize`, so steps after a resize could use the dominant
+eigenvalue of the previous problem size until the update frequency set with
+:c:func:`LSRKStepSetDomEigFrequency` elapsed, or for the rest of the simulation
+when the dominant eigenvalue was declared constant.
 
 Fixed the Soderlind-family and ImEx Gustafsson ``SUNAdaptController`` modules so
 that a zero local error estimate no longer leads to an arbitrary step size
@@ -146,12 +187,12 @@ operations and their new headers is provided below.
 +------------------------+----------------------------------------------+-----------------------------------------------------------------------------------------------------+
 | ``N_Vector``           | 628 ``N_V*_<implementation>`` operations     | ``nvector_cuda_deprecated.h``, ``nvector_hip_deprecated.h``, ``nvector_manyvector_deprecated.h``,   |
 |                        |                                              | ``nvector_mpimanyvector_deprecated.h``, ``nvector_mpiplusx_deprecated.h``,                          |
-|                        |                                              | ``nvector_openmp_deprecated.h``, ``nvector_openmpdev_deprecated.h``,                                |
+|                        |                                              | ``nvector_openmp_deprecated.h``,                                                                    |
 |                        |                                              | ``nvector_parallel_deprecated.h``, ``nvector_parhyp_deprecated.h``, ``nvector_petsc_deprecated.h``, |
-|                        |                                              | ``nvector_pthreads_deprecated.h``, ``nvector_raja_deprecated.h``, ``nvector_serial_deprecated.h``,  |
+|                        |                                              | ``nvector_raja_deprecated.h``, ``nvector_serial_deprecated.h``,                                     |
 |                        |                                              | ``nvector_sycl_deprecated.h``, ``nvector_trilinos_deprecated.h``                                    |
 +------------------------+----------------------------------------------+-----------------------------------------------------------------------------------------------------+
-| ``SUNLinearSolver``    | 140 ``SUNLinSol*_<implementation>``          | ``sunlinsol_band_deprecated.h``, ``sunlinsol_cusolversp_batchqr_deprecated.h``,                     |
+| ``SUNLinearSolver``    | 140 ``SUNLinSol*_<implementation>``          | ``sunlinsol_band_deprecated.h``,                                                                    |
 |                        | operations                                   | ``sunlinsol_dense_deprecated.h``, ``sunlinsol_klu_deprecated.h``,                                   |
 |                        |                                              | ``sunlinsol_lapackband_deprecated.h``, ``sunlinsol_lapackdense_deprecated.h``,                      |
 |                        |                                              | ``sunlinsol_magmadense_deprecated.h``, ``sunlinsol_onemkldense_deprecated.h``,                      |

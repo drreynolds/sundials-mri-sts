@@ -20,6 +20,7 @@ sundials_add_example(
     ark_adr_1d_extsts.hpp
     ark_adr_1d_extsts_--sts_method_2.out
     ark_adr_1d_extsts_--sts_method_3_--no-reaction_--mri_method_ARKODE_MRI_GARK_ERK45a.out
+    ark_adr1d_extsts_arkode.use_extsts_error_estimate_1.out
   INCLUDE_DIRECTORIES PRIVATE ${PROJECT_SOURCE_DIR}/examples/utilities
   LINK_LIBRARIES PRIVATE sundials_arkode sundials_nvecserial
                  ${EXE_EXTRA_LINK_LIBS})
@@ -37,3 +38,11 @@ foreach(_case "--sts_method 2"
     ANSWER_FILE ark_adr_1d_extsts_${_suffix}.out
     EXAMPLE_TYPE develop)
 endforeach()
+
+# RKC with the STS temporal error estimate enabled
+sundials_add_test(
+  ark_adr1d_extsts_arkode.use_extsts_error_estimate_1 ark_adr_1d_extsts
+  TEST_ARGS arkode.use_extsts_error_estimate 1
+  ANSWER_DIR ${CMAKE_CURRENT_SOURCE_DIR}
+  ANSWER_FILE ark_adr1d_extsts_arkode.use_extsts_error_estimate_1.out
+  EXAMPLE_TYPE develop)

@@ -231,6 +231,9 @@ void* lsrkStep_Create_Commons(ARKRhsFn rhs, sunrealtype t0, N_Vector y0,
   /* Initialize the flag regarding the maximum stage limit error */
   step_mem->suppress_max_stage_limit_error = SUNFALSE;
 
+  /* Only form the embedded error vector in fixed-step mode on request */
+  step_mem->compute_err_est = SUNFALSE;
+
   /* Initialize fused op work space */
   step_mem->cvals        = NULL;
   step_mem->Xvecs        = NULL;
@@ -343,7 +346,10 @@ int lsrkStep_ReInit_Commons(void* arkode_mem, ARKRhsFn rhs, sunrealtype t0,
   setup and allocations needed for the method and sets
   the call_fullrhs flag.
 
-  With other initialization types, this routine does nothing.
+  With RESIZE_INIT this routine reinitializes DEE and requests
+  a new dominant eigenvalue estimate.
+  
+  With RESET_INIT it does nothing.
   ---------------------------------------------------------------*/
 int lsrkStep_Init(ARKodeMem ark_mem, int init_type)
 {
@@ -354,28 +360,8 @@ int lsrkStep_Init(ARKodeMem ark_mem, int init_type)
   retval = lsrkStep_AccessStepMem(ark_mem, __func__, &step_mem);
   if (retval != ARK_SUCCESS) { return retval; }
 
-  /* immediately return if resize or reset */
-  if (init_type == RESIZE_INIT || init_type == RESET_INIT)
-  {
-    return ARK_SUCCESS;
-  }
-  /* enforce use of arkEwtSmallReal if using a fixed step size
-     and an internal error weight function */
-  if (ark_mem->fixedstep && !ark_mem->user_efun)
-  {
-    ark_mem->user_efun = SUNFALSE;
-    ark_mem->efun      = arkEwtSetSmallReal;
-    ark_mem->e_data    = ark_mem;
-  }
-
-  /* Check if user has provided dom_eig_fn or DEE */
-  if (!step_mem->is_SSP && step_mem->dom_eig_fn == NULL && step_mem->DEE == NULL)
-  {
-    arkProcessError(ark_mem, ARK_DOMEIG_FAIL, __LINE__, __func__, __FILE__,
-                    "STS methods require either a user provided dominant "
-                    "eigenvalue function or a SUNDomEigEstimator");
-    return ARK_DOMEIG_FAIL;
-  }
+  /* immediately return if reset */
+  if (init_type == RESET_INIT) { return ARK_SUCCESS; }
 
   /* Initialize the DEE */
   if (step_mem->DEE != NULL)
@@ -397,6 +383,31 @@ int lsrkStep_Init(ARKodeMem ark_mem, int init_type)
                       "SUNDomEigEstimator_SetNumPreprocessIters failed");
       return ARK_DEE_FAIL;
     }
+  }
+
+  /* the spectrum changes with the new problem size, so force a new estimate;
+  otherwise it is the default behavior with FIRST_INIT */
+  step_mem->dom_eig_update     = SUNTRUE;
+  step_mem->dom_eig_is_current = SUNFALSE;
+
+  if (init_type == RESIZE_INIT) { return ARK_SUCCESS; }
+
+  /* enforce use of arkEwtSmallReal if using a fixed step size
+     and an internal error weight function */
+  if (ark_mem->fixedstep && !ark_mem->user_efun)
+  {
+    ark_mem->user_efun = SUNFALSE;
+    ark_mem->efun      = arkEwtSetSmallReal;
+    ark_mem->e_data    = ark_mem;
+  }
+
+  /* Check if user has provided dom_eig_fn or DEE */
+  if (!step_mem->is_SSP && step_mem->dom_eig_fn == NULL && step_mem->DEE == NULL)
+  {
+    arkProcessError(ark_mem, ARK_DOMEIG_FAIL, __LINE__, __func__, __FILE__,
+                    "STS methods require either a user provided dominant "
+                    "eigenvalue function or a SUNDomEigEstimator");
+    return ARK_DOMEIG_FAIL;
   }
 
   /* ROCK methods: the stage limit must admit the smallest tabulated degree.
@@ -984,8 +995,9 @@ int lsrkStep_TakeStepRKC(ARKodeMem ark_mem, sunrealtype* dsmPtr, int* nflagPtr)
   if (retval < 0) { return ARK_RHSFUNC_FAIL; }
   if (retval > 0) { return RHSFUNC_RECVR; }
 
-  /* Compute yerr (if step adaptivity enabled) */
-  if (!ark_mem->fixedstep)
+  /* Compute yerr (if step adaptivity or the ExtSTS error estimate is
+     enabled); in fixed-step mode the ewt is meaningless, so dsm stays zero */
+  if (!ark_mem->fixedstep || step_mem->compute_err_est)
   {
     /* Estimate the local error and compute its weighted RMS norm */
     cvals[0] = p8;
@@ -1004,7 +1016,10 @@ int lsrkStep_TakeStepRKC(ARKodeMem ark_mem, sunrealtype* dsmPtr, int* nflagPtr)
                  "status = failed vector op, retval = %i", retval);
       return ARK_VECTOROP_ERR;
     }
-    *dsmPtr = N_VWrmsNorm(ark_mem->tempv1, ark_mem->ewt);
+    if (!ark_mem->fixedstep)
+    {
+      *dsmPtr = N_VWrmsNorm(ark_mem->tempv1, ark_mem->ewt);
+    }
   }
   lsrkStep_DomEigUpdateLogic(ark_mem, step_mem, *dsmPtr, ark_mem->tempv2);
 
@@ -1417,8 +1432,9 @@ int lsrkStep_TakeStepRKL(ARKodeMem ark_mem, sunrealtype* dsmPtr, int* nflagPtr)
   if (retval < 0) { return ARK_RHSFUNC_FAIL; }
   if (retval > 0) { return RHSFUNC_RECVR; }
 
-  /* Compute yerr (if step adaptivity enabled) */
-  if (!ark_mem->fixedstep)
+  /* Compute yerr (if step adaptivity or the ExtSTS error estimate is
+     enabled); in fixed-step mode the ewt is meaningless, so dsm stays zero */
+  if (!ark_mem->fixedstep || step_mem->compute_err_est)
   {
     /* Estimate the local error and compute its weighted RMS norm */
     cvals[0] = p8;
@@ -1436,7 +1452,10 @@ int lsrkStep_TakeStepRKL(ARKodeMem ark_mem, sunrealtype* dsmPtr, int* nflagPtr)
                  "status = failed vector op, retval = %i", retval);
       return ARK_VECTOROP_ERR;
     }
-    *dsmPtr = N_VWrmsNorm(ark_mem->tempv1, ark_mem->ewt);
+    if (!ark_mem->fixedstep)
+    {
+      *dsmPtr = N_VWrmsNorm(ark_mem->tempv1, ark_mem->ewt);
+    }
     lsrkStep_DomEigUpdateLogic(ark_mem, step_mem, *dsmPtr, ark_mem->tempv2);
   }
   else
