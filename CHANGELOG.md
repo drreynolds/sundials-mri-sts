@@ -80,6 +80,12 @@ Fixed an out-of-bounds memory read in MRIStep with adaptive IMEX MRI-SR
 methods (e.g., `ARKODE_IMEX_MRI_SR32`), which could trigger a spurious implicit
 solve at the embedding stage and alter the error estimate.
 
+MRIStep now supports IMEX-MRI-GARK coupling tables (e.g.,
+`ARKODE_IMEX_MRI_GARK3b`) when no implicit slow right-hand side function is
+supplied to `MRIStepCreate` or `MRIStepCreateExtSTS`. The implicit stages of
+these tables then reduce to explicit ones. Previously this combination was
+accepted but could crash.
+
 `LSRKStepSetSTSMethod` and `LSRKStepSetSSPMethod` now return `ARK_ILL_INPUT`
 when given a method of the other family (e.g., an SSP method passed to
 `LSRKStepSetSTSMethod`). Previously they reported the error but returned

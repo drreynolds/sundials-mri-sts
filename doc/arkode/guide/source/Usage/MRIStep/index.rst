@@ -69,6 +69,19 @@ MRIStep initialization functions
              a ``NULL`` pointer will be returned, and an error message will be printed to
              ``stderr``.
 
+   .. note::
+
+      If ``fsi`` is ``NULL``, then IMEX-MRI-GARK coupling tables (type
+      :c:enumerator:`MRISTEP_IMEX`) may still be used.  Since their implicit
+      coupling coefficients then multiply no slow implicit terms, the
+      implicit stages reduce to explicit ones, and no nonlinear solves are
+      performed.
+
+   .. versionchanged:: x.y.z
+
+      IMEX-MRI-GARK coupling tables are now supported when ``fsi`` is
+      ``NULL``; previously this combination could crash.
+
    **Example usage:**
 
       .. code-block:: C
@@ -158,7 +171,19 @@ MRIStep initialization functions
       :c:func:`ARKodeGetEstLocalErrors` returns only the MRI embedding
       (slow) component of the local error estimate.
 
+   .. note::
+
+      If ``fi`` is ``NULL`` (e.g., for advection-diffusion problems), then
+      IMEX-MRI-GARK coupling tables may still be selected with
+      :c:func:`MRIStepSetCoupling`, as with :c:func:`MRIStepCreate`; their
+      implicit stages then reduce to explicit ones.
+
    .. versionadded:: 7.9.0 (ARKODE 6.9.0)
+
+   .. versionchanged:: x.y.z
+
+      IMEX-MRI-GARK coupling tables are now supported when ``fi`` is
+      ``NULL``; previously this combination could crash.
 
    **Example usage:**
 
@@ -442,7 +467,8 @@ by the table is determined by an enumerated type, :c:enum:`MRISTEP_METHOD_TYPE`:
 
    .. c:enumerator:: MRISTEP_IMEX
 
-      An IMEX-MRK-GARK method.
+      An IMEX-MRI-GARK method.  If no slow implicit operator :math:`f^I` is
+      supplied, its implicit stages reduce to explicit ones.
 
    .. c:enumerator:: MRISTEP_MERK
 

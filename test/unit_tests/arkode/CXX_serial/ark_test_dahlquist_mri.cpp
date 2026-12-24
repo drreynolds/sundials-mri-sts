@@ -87,7 +87,7 @@ static int check_flag(void* flagvalue, const std::string funcname, int opt);
 
 // Test drivers
 static int run_tests(MRISTEP_METHOD_TYPE type, ProblemOptions& prob_opts,
-                     ProblemData& prob_data, SUNContext ctx);
+                     ProblemData& prob_data, SUNContext ctx, bool use_fi = true);
 
 // -----------------------------------------------------------------------------
 // Main Program
@@ -148,6 +148,9 @@ int main(int argc, char* argv[])
 
   numfails += run_tests(MRISTEP_IMEX, prob_opts, prob_data, sunctx);
 
+  // IMEX tables without an implicit slow RHS (implicit stages become explicit)
+  numfails += run_tests(MRISTEP_IMEX, prob_opts, prob_data, sunctx, false);
+
   numfails += run_tests(MRISTEP_MERK, prob_opts, prob_data, sunctx);
 
   numfails += run_tests(MRISTEP_SR, prob_opts, prob_data, sunctx);
@@ -164,10 +167,15 @@ int main(int argc, char* argv[])
 // -----------------------------------------------------------------------------
 
 int run_tests(MRISTEP_METHOD_TYPE type, ProblemOptions& prob_opts,
-              ProblemData& prob_data, SUNContext sunctx)
+              ProblemData& prob_data, SUNContext sunctx, bool use_fi)
 {
   // Reusable error-checking flag
   int flag;
+
+  // Slow RHS functions used by this test
+  const bool has_fe = (type != MRISTEP_IMPLICIT);
+  const bool has_fi = (type == MRISTEP_IMPLICIT) ||
+                      (use_fi && (type == MRISTEP_IMEX || type == MRISTEP_SR));
 
   // Test failure counter
   int numfails = 0;
@@ -182,7 +190,7 @@ int run_tests(MRISTEP_METHOD_TYPE type, ProblemOptions& prob_opts,
   SUNMatrix A        = nullptr;
   SUNLinearSolver LS = nullptr;
 
-  if (type == MRISTEP_IMPLICIT || type == MRISTEP_IMEX || type == MRISTEP_SR)
+  if (has_fi)
   {
     // Initialize dense matrix data structures and solvers
     A = SUNDenseMatrix(1, 1, sunctx);
@@ -248,7 +256,8 @@ int run_tests(MRISTEP_METHOD_TYPE type, ProblemOptions& prob_opts,
   }
   else if ((type == MRISTEP_IMEX) || (type == MRISTEP_SR))
   {
-    mristep_mem = MRIStepCreate(fe, fi, prob_opts.t0, y, inner_stepper, sunctx);
+    mristep_mem = MRIStepCreate(fe, has_fi ? fi : nullptr, prob_opts.t0, y,
+                                inner_stepper, sunctx);
   }
   else { return 1; }
   if (check_flag((void*)mristep_mem, "MRIStepCreate", 0)) { return 1; }
@@ -265,7 +274,7 @@ int run_tests(MRISTEP_METHOD_TYPE type, ProblemOptions& prob_opts,
   flag = ARKodeSetFixedStep(mristep_mem, prob_opts.hs);
   if (check_flag(&flag, "ARKodeSetFixedStep", 1)) { return 1; }
 
-  if (type == MRISTEP_IMPLICIT || type == MRISTEP_IMEX || type == MRISTEP_SR)
+  if (has_fi)
   {
     // Attach linear solver
     flag = ARKodeSetLinearSolver(mristep_mem, LS, A);
@@ -339,9 +348,18 @@ int run_tests(MRISTEP_METHOD_TYPE type, ProblemOptions& prob_opts,
   }
   else if (type == MRISTEP_IMEX)
   {
-    std::cout << "\n=====================\n";
-    std::cout << "Test IMEX MRI methods\n";
-    std::cout << "=====================\n";
+    if (has_fi)
+    {
+      std::cout << "\n=====================\n";
+      std::cout << "Test IMEX MRI methods\n";
+      std::cout << "=====================\n";
+    }
+    else
+    {
+      std::cout << "\n==================================\n";
+      std::cout << "Test IMEX MRI methods with fi=NULL\n";
+      std::cout << "==================================\n";
+    }
 
     methods.insert({{"ARKODE_IMEX_MRI_GARK_EULER", true},
                     {"ARKODE_IMEX_MRI_GARK_TRAPEZOIDAL", false},
@@ -429,7 +447,7 @@ int run_tests(MRISTEP_METHOD_TYPE type, ProblemOptions& prob_opts,
     flag = ARKodeGetNumRhsEvals(mristep_mem, 1, &mri_nfsi);
     if (check_flag(&flag, "ARKodeGetNumRhsEvals", 1)) { return 1; }
 
-    if (type == MRISTEP_IMPLICIT || type == MRISTEP_IMEX || type == MRISTEP_SR)
+    if (has_fi)
     {
       flag = ARKodeGetNumNonlinSolvIters(mristep_mem, &mri_nni);
       if (check_flag(&flag, "ARKodeGetNumNonlinSolvIters", 1)) { return 1; }
@@ -448,11 +466,8 @@ int run_tests(MRISTEP_METHOD_TYPE type, ProblemOptions& prob_opts,
     }
 
     sunrealtype pow = prob_data.lambda_f;
-    if (type != MRISTEP_IMPLICIT) { pow += prob_data.lambda_e; }
-    if (type == MRISTEP_IMPLICIT || type == MRISTEP_IMEX || type == MRISTEP_SR)
-    {
-      pow += prob_data.lambda_i;
-    }
+    if (has_fe) { pow += prob_data.lambda_e; }
+    if (has_fi) { pow += prob_data.lambda_i; }
     sunrealtype ytrue = exp(pow * t);
 
     sunrealtype* ydata = N_VGetArrayPointer(y);
@@ -467,7 +482,7 @@ int run_tests(MRISTEP_METHOD_TYPE type, ProblemOptions& prob_opts,
     std::cout << "   Fe evals    = " << mri_nfse << "\n";
     std::cout << "   Fi evals    = " << mri_nfsi << "\n";
 
-    if (type == MRISTEP_IMPLICIT || type == MRISTEP_IMEX || type == MRISTEP_SR)
+    if (has_fi)
     {
       std::cout << "   NLS iters   = " << mri_nni << "\n";
       std::cout << "   NLS fails   = " << mri_ncfn << "\n";
@@ -485,7 +500,7 @@ int run_tests(MRISTEP_METHOD_TYPE type, ProblemOptions& prob_opts,
     int nstages_evaluated = nstages_stored;
     if (stiffly_accurate) nstages_evaluated--;
     long int fe_evals = 0;
-    if (type != MRISTEP_IMPLICIT) { fe_evals = mri_nst * nstages_evaluated; }
+    if (has_fe) { fe_evals = mri_nst * nstages_evaluated; }
 
     if (mri_nfse != fe_evals)
     {
@@ -494,10 +509,7 @@ int run_tests(MRISTEP_METHOD_TYPE type, ProblemOptions& prob_opts,
     }
 
     long int fi_evals = 0;
-    if (type == MRISTEP_IMPLICIT || type == MRISTEP_IMEX || type == MRISTEP_SR)
-    {
-      fi_evals = mri_nst * nstages_evaluated + mri_nni;
-    }
+    if (has_fi) { fi_evals = mri_nst * nstages_evaluated + mri_nni; }
 
     if (mri_nfsi != fi_evals)
     {
@@ -534,7 +546,8 @@ int run_tests(MRISTEP_METHOD_TYPE type, ProblemOptions& prob_opts,
     }
     else if (type == MRISTEP_IMEX || type == MRISTEP_SR)
     {
-      flag = MRIStepReInit(mristep_mem, fe, fi, prob_opts.t0, y);
+      flag = MRIStepReInit(mristep_mem, fe, has_fi ? fi : nullptr, prob_opts.t0,
+                           y);
     }
     else { return 1; }
     if (check_flag(&flag, "MRIStepReInit", 1)) { return 1; }
@@ -544,7 +557,7 @@ int run_tests(MRISTEP_METHOD_TYPE type, ProblemOptions& prob_opts,
   MRIStepInnerStepper_Free(&inner_stepper);
   ARKodeFree(&mristep_mem);
   ARKodeFree(&arkstep_mem);
-  if (type == MRISTEP_IMPLICIT || type == MRISTEP_IMEX || type == MRISTEP_SR)
+  if (has_fi)
   {
     SUNLinSolFree(LS);
     SUNMatDestroy(A);

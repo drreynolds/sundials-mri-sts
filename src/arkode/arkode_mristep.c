@@ -996,6 +996,20 @@ int mriStep_Init(ARKodeMem ark_mem, int init_type)
     for (j = 0; j <= step_mem->MRIC->stages; j++)
     {
       step_mem->stagetypes[j] = mriStepCoupling_GetStageType(step_mem->MRIC, j);
+
+      /* without an implicit slow RHS, the implicit coupling coefficients
+         multiply nothing, so implicit stages reduce to explicit ones */
+      if (!step_mem->implicit_rhs)
+      {
+        if (step_mem->stagetypes[j] == MRISTAGE_DIRK_NOFAST)
+        {
+          step_mem->stagetypes[j] = MRISTAGE_ERK_NOFAST;
+        }
+        else if (step_mem->stagetypes[j] == MRISTAGE_DIRK_FAST)
+        {
+          step_mem->stagetypes[j] = MRISTAGE_ERK_FAST;
+        }
+      }
     }
 
     /* explicit RK coefficient row */

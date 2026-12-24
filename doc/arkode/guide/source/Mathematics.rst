@@ -999,9 +999,30 @@ problem becomes stiffer, the ExtSTS method with ROCK4 loses accuracy and may
 fail to converge.  Users who pair ROCK4 with a fourth-order MRI method should
 check the observed accuracy for their problem.
 
-Aside from their use of STS methods for the modified IVP solves, ExtSTS
-methods introduce no additional constraints on the MRI and STS methods on
-which they rely, and therefore support the full range of method options
+The choice of MRI method also affects the stability of ExtSTS methods.  Unlike
+the exact solution of :eq:`MRI_fast_IVP`, STS steps are not L-stable: as
+:math:`h^S_n |\lambda|` grows, the magnitude of their stability polynomials
+does not tend to zero, and it can approach one (up to roughly 0.95 for RKC,
+ROCK2, and ROCK4).  Thus, much of each fast IVP's initial deviation from the
+quasi-steady solution of :eq:`MRI_fast_IVP` is passed on to later stages,
+rather than damped.  For MRI methods with large coupling coefficients, this can
+make the ExtSTS method unstable even when the same MRI method is stable with
+exact fast solves; this occurs with :index:`ARKODE_IMEX_MRI_GARK4`, which we
+therefore do not recommend for ExtSTS methods.  In linear stability tests, the
+IMEX-MRI-SR methods :index:`ARKODE_IMEX_MRI_SR21` and
+:index:`ARKODE_IMEX_MRI_SR32`, whose fast IVPs all start from :math:`y_n` so
+that these deviations do not accumulate across stages, and the explicit
+:index:`ARKODE_MRI_GARK_ERK33a` were the most robust, although the
+IMEX-MRI-SR methods require more STS work per slow step.  Separately,
+:index:`ARKODE_MRI_GARK_ESDIRK46a` and :index:`ARKODE_IMEX_MRI_SR43` are
+unstable for some combinations of stiff :math:`f^D` and stiff :math:`f^I`
+even with exact fast solves, and should be avoided when :math:`f^I` is stiff.
+IMEX-MRI-GARK methods may also be used for problems with only :math:`f^D` and
+:math:`f^E`, in which case their implicit stages reduce to explicit ones.
+
+Aside from these considerations and their use of STS methods for the
+modified IVP solves, ExtSTS methods introduce no additional constraints on the
+MRI and STS methods on which they rely, and therefore support the full range of method options
 available to MRIStep (e.g., temporal adaptivity, implicit solvers, etc.) and
 LSRKStep's STS methods (e.g., the choice of STS method, dominant eigenvalue estimation,
 etc.).  Upon construction of an ExtSTS method, it will select default MRI and
